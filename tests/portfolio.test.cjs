@@ -16,6 +16,8 @@ const htmlPath = path.join(__dirname, '..', 'index.html');
       else { alerts.push(dialog.message()); await dialog.accept(); }
     });
     const url = process.env.PORTFOLIO_URL || pathToFileURL(htmlPath).href;
+    await page.clock.install();
+    await page.clock.pauseAt(new Date());
     await page.goto(url);
     assert.deepEqual(await page.locator('#about #skills li').allTextContents(), ['HTML', 'CSS', 'JavaScript', 'Git', 'GitHub']);
     assert.equal(await page.locator('#about + #featured').count(), 1);
@@ -29,26 +31,53 @@ const htmlPath = path.join(__dirname, '..', 'index.html');
     assert.deepEqual(await colors(), {background: 'rgb(16, 24, 32)', text: 'rgb(237, 244, 248)'});
     await page.getByLabel('Dark Mode', {exact: true}).uncheck();
     assert.deepEqual(await colors(), light);
+    // DOM updates must add one project note and modify both existing elements.
+    assert.equal(await page.locator('#project-update').count(), 1);
+    assert.match(await page.locator('#project-update').innerText(), /ongoing projects/);
+    assert.equal(await page.locator('#projects-heading').innerText(), 'Projects in practice');
+    assert.ok(await page.locator('#projects > p').first().evaluate(p => p.classList.contains('project-intro')));
     const originalURL = page.url();
-    await page.locator('button[type=submit]').click();
-    assert.equal(alerts.length, 0, 'Invalid form must not confirm');
+    const submit = page.locator('button[type=submit]');
+    const status = page.locator('#form-status');
+    await submit.click();
+    await page.clock.runFor(3000);
+    assert.equal(await status.innerText(), '', 'Invalid form must not confirm');
     await page.getByLabel('Your name').fill('Taylor & Morgan');
     await page.getByLabel('Email address').fill('taylor@example.com');
     await page.getByLabel('Subject', {exact: true}).fill('A & B?');
     await page.getByLabel('Message', {exact: true}).fill('Hello\nSecond line');
-    await page.locator('button[type=submit]').click();
-    assert.deepEqual(alerts, ['Thank you, Taylor & Morgan! Your message is ready. Open the email draft to send it.']);
+    await submit.click();
+    assert.equal(await status.innerText(), 'Preparing your message…');
+    assert.equal(await status.locator('#contact-feedback').count(), 1);
+    assert.equal(await submit.isDisabled(), true);
+    assert.equal(await page.locator('#email-draft').isVisible(), false);
+    await page.clock.runFor(2499);
+    assert.equal(await status.innerText(), 'Preparing your message…');
+    await page.clock.runFor(1);
+    assert.equal(await status.innerText(), 'Thank you, Taylor & Morgan! Your draft is ready. Open it in your email app to review and send.');
+    assert.equal(await submit.isEnabled(), true);
     assert.equal(page.url(), originalURL);
     const draft = new URL(await page.locator('#email-draft').getAttribute('href'));
     assert.equal(draft.searchParams.get('subject'), 'A & B?');
     assert.equal(draft.searchParams.get('body'), 'From: Taylor & Morgan <taylor@example.com>\n\nHello\nSecond line');
+    // An edit during the delay cancels the pending confirmation and draft.
+    await page.getByLabel('Your name').fill('Canceled');
+    await submit.click(); await page.clock.runFor(1000);
     await page.getByLabel('Your name').fill('Keyboard');
+    assert.equal(await submit.isEnabled(), true);
+    await page.clock.runFor(3000);
+    assert.equal(await status.innerText(), '');
     assert.equal(await page.locator('#email-draft').isVisible(), false);
     await page.getByLabel('Your name').press('Enter');
-    assert.equal(alerts.length, 2); assert.match(alerts[1], /Thank you, Keyboard!/);
+    await page.clock.runFor(2500);
+    assert.match(await status.innerText(), /Thank you, Keyboard!/);
+    assert.equal(await status.locator('#contact-feedback').count(), 1);
     assert.equal(page.url(), originalURL);
     await page.getByLabel('Your name').fill('   ');
-    await page.locator('button[type=submit]').click(); assert.equal(alerts.length, 2);
+    await submit.click(); await page.clock.runFor(3000);
+    assert.match(await status.innerText(), /not just spaces/);
+    assert.equal(await page.locator('#email-draft').isVisible(), false);
+    assert.deepEqual(alerts, [], 'Inline confirmation replaces the previous alert');
     for (const width of [1440, 375]) {
       await page.setViewportSize({width, height: 1000});
       for (const dark of [false, true]) {
@@ -73,6 +102,6 @@ const htmlPath = path.join(__dirname, '..', 'index.html');
       assert.equal(await branch.locator('#personal-projects').isVisible(), true);
       await branch.close();
     }
-    console.log('PASS: load branches 0/2/3/4, skills, image links, dark/light, click/Enter alerts, validation, draft encoding, no refresh, mobile/desktop; zero page errors.');
+    console.log('PASS: load branches 0/2/3/4, skills, image links, dark/light, dynamic DOM, 2.5s click/Enter confirmation, edit cancellation, validation, draft encoding, no refresh, mobile/desktop; zero page errors.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

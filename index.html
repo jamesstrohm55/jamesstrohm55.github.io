@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <!-- James Dumar Strohm | November 20, 2026
+  <!-- James Dumar Strohm | November 29, 2026
        A personal portfolio with conditional resources, loop-generated skills,
-       a dark mode control, and a personalized contact confirmation. -->
+       a dark mode control, dynamic project content, and a timed contact confirmation. -->
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="James Dumar Strohm's software engineering portfolio, featuring web applications and a C++ chess engine.">
@@ -42,6 +42,8 @@
     .project img { display: block; width: 100%; height: auto; border: 1px solid var(--line); }
     .project p { color: var(--muted); margin: 0 0 16px; }
     .project .tech { color: var(--accent); font-size: .85rem; font-weight: 600; }
+    .project-intro { color: var(--muted); font-size: 1.1rem; }
+    .project-update { border-top: 1px solid var(--line); padding-top: 20px; margin-top: 32px; }
     .contact-note { color: var(--muted); }
     .contact-note a { overflow-wrap: anywhere; }
     form { display: grid; gap: 20px; }
@@ -51,6 +53,7 @@
     textarea { resize: vertical; min-height: 150px; }
     button, .draft-link { justify-self: start; padding: 12px 22px; border: 0; border-radius: 4px; background: var(--ink); color: var(--background); font: inherit; font-weight: 600; cursor: pointer; }
     button:hover, .draft-link:hover { background: var(--accent); color: var(--button-text); }
+    button:disabled { opacity: .65; cursor: wait; }
     .draft-link { display: inline-block; text-decoration: none; }
     #form-status { margin: 0; color: var(--accent); }
     footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-block: 24px; color: var(--muted); font-size: .9rem; }
@@ -198,6 +201,18 @@
       personalProjects.hidden = false;
     }
 
+    // Select and update two existing elements, then append a new project note.
+    const projectsHeading = document.querySelector("#projects-heading");
+    projectsHeading.textContent = "Projects in practice";
+    const projectsIntro = document.querySelector("#projects > p");
+    projectsIntro.textContent = projectCount + " projects from my GitHub. Select an image to explore the source code and documentation.";
+    projectsIntro.classList.add("project-intro");
+    const projectUpdate = document.createElement("p");
+    projectUpdate.id = "project-update";
+    projectUpdate.classList.add("project-update");
+    projectUpdate.textContent = "This portfolio is one of my ongoing projects. Explore its source alongside my other work above.";
+    document.getElementById("projects").appendChild(projectUpdate);
+
     // Build the About section's bulleted list from an array using a loop.
     const skills = ["HTML", "CSS", "JavaScript", "Git", "GitHub"];
     const skillsList = document.getElementById("skills");
@@ -216,11 +231,13 @@
     const form = document.getElementById("contact-form");
     const draftLink = document.getElementById("email-draft");
     const formStatus = document.getElementById("form-status");
+    const submitButton = document.querySelector("#contact-form button[type=submit]");
+    let confirmationTimer = null;
 
     // Encode each mailto value so punctuation and newlines remain part of the message.
     function prepareEmail(event) {
       event.preventDefault();
-      if (!form.reportValidity()) return;
+      if (confirmationTimer !== null || !form.reportValidity()) return;
       const sender = form.elements.name.value.trim();
       const email = form.elements.email.value.trim();
       const subject = form.elements.subject.value.trim();
@@ -230,18 +247,33 @@
         return;
       }
       const body = "From: " + sender + " <" + email + ">\n\n" + message;
-      draftLink.href = "mailto:jamesstrohm98@gmail.com?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body);
-      draftLink.hidden = false;
-      formStatus.textContent = "Your draft is ready. Open it in your email app to review and send.";
-      alert("Thank you, " + sender + "! Your message is ready. Open the email draft to send it.");
+      const draftURL = "mailto:jamesstrohm98@gmail.com?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body);
+      draftLink.hidden = true;
+      draftLink.removeAttribute("href");
+
+      // Add the loading message dynamically and replace it after 2.5 seconds.
+      const feedback = document.createElement("span");
+      feedback.id = "contact-feedback";
+      feedback.textContent = "Preparing your message…";
+      formStatus.replaceChildren(feedback);
+      submitButton.disabled = true;
+      confirmationTimer = setTimeout(function () {
+        confirmationTimer = null;
+        submitButton.disabled = false;
+        draftLink.href = draftURL;
+        draftLink.hidden = false;
+        feedback.textContent = "Thank you, " + sender + "! Your draft is ready. Open it in your email app to review and send.";
+      }, 2500);
     }
-    // Prevent navigation on click and confirm the visitor's prepared message.
-    const submitButton = document.querySelector("#contact-form button[type=submit]");
+    // Both button clicks and keyboard submission use the same confirmation flow.
     submitButton.addEventListener("click", prepareEmail);
     form.addEventListener("submit", prepareEmail);
 
-    // Editing a field invalidates the previous draft so outdated text cannot be sent.
+    // Cancel pending feedback on edits so an outdated draft cannot appear later.
     form.addEventListener("input", function () {
+      clearTimeout(confirmationTimer);
+      confirmationTimer = null;
+      submitButton.disabled = false;
       draftLink.hidden = true;
       draftLink.removeAttribute("href");
       formStatus.textContent = "";
