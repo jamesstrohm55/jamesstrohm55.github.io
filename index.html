@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <!-- James Dumar Strohm | November 29, 2026
+  <!-- James Dumar Strohm | December 5, 2026
        A personal portfolio with conditional resources, loop-generated skills,
-       a dark mode control, dynamic project content, and a timed contact confirmation. -->
+       a welcome modal, persistent dark mode, a Submit tooltip, and a timed contact confirmation. -->
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="James Dumar Strohm's software engineering portfolio, featuring web applications and a C++ chess engine.">
@@ -69,6 +69,22 @@
     .featured-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
     .featured-links img { display: block; width: 100%; height: auto; margin-bottom: 8px; }
     #skills { padding-left: 24px; }
+    /* Native dialog provides keyboard focus containment and an inert background. */
+    #welcome-modal { width: min(460px, calc(100% - 36px)); padding: 28px;
+      border: 1px solid var(--line); border-radius: 8px;
+      background: var(--background); color: var(--ink); }
+    #welcome-modal::backdrop { background: rgb(0 0 0 / 55%); }
+    #welcome-modal h2 { margin-bottom: 12px; }
+    #welcome-modal p { margin: 0 0 24px; }
+    /* The same tooltip is available to mouse and keyboard users. */
+    .submit-control { position: relative; justify-self: start; }
+    .submit-tooltip { position: absolute; bottom: 100%; left: 0;
+      width: max-content; max-width: 250px; padding: 8px 12px; border-radius: 4px;
+      background: var(--ink); color: var(--background); font-size: .85rem;
+      visibility: hidden; z-index: 1; }
+    .submit-control:hover .submit-tooltip,
+    .submit-control:focus-within .submit-tooltip { visibility: visible; }
+    .submit-control.tooltip-dismissed .submit-tooltip { visibility: hidden; }
     @media (max-width: 700px) {
       .wrap { width: calc(100% - 36px); }
       .topbar { align-items: flex-start; gap: 16px; }
@@ -81,6 +97,11 @@
   </style>
 </head>
 <body>
+  <dialog id="welcome-modal" aria-labelledby="modal-heading" aria-describedby="modal-message">
+    <h2 id="modal-heading">Welcome to my portfolio</h2>
+    <p id="modal-message">This page is a work in progress.</p>
+    <button id="close-welcome" type="button" autofocus>Close</button>
+  </dialog>
   <a class="skip" href="#main">Skip to content</a>
   <div class="wrap">
     <header>
@@ -175,7 +196,10 @@
           </div>
           <div><label for="subject">Subject</label><input id="subject" name="subject" maxlength="150" required></div>
           <div><label for="message">Message</label><textarea id="message" name="message" maxlength="2000" required></textarea></div>
-          <button type="submit">Submit</button>
+          <div class="submit-control">
+            <button type="submit" aria-describedby="submit-tooltip">Submit</button>
+            <span id="submit-tooltip" class="submit-tooltip" role="tooltip">Click to send your message!</span>
+          </div>
           <p id="form-status" role="status"></p>
           <a id="email-draft" class="draft-link" hidden>Open email draft ↗</a>
         </form>
@@ -184,10 +208,11 @@
     <footer><p>James Dumar Strohm</p><a href="https://github.com/jamesstrohm55">GitHub profile ↗</a></footer>
   </div>
   <script>
-    // Keep visitor input as text and use a friendly default if the prompt is canceled.
-    const visitorName = prompt("What is your name?");
-    const displayName = visitorName && visitorName.trim() ? visitorName.trim() : "visitor";
-    document.getElementById("welcome").textContent = "Welcome, " + displayName + ".";
+    // Show the welcome message on every page load; Close or Escape dismisses it.
+    const welcomeModal = document.getElementById("welcome-modal");
+    document.getElementById("close-welcome").addEventListener("click", function () {
+      welcomeModal.close();
+    });
 
     // Count only cards in Projects, not the image links in Featured Content.
     const projectCount = document.querySelectorAll("#projects .project").length;
@@ -222,17 +247,42 @@
       skillsList.appendChild(item);
     }
 
-    // The labeled checkbox supports both pointer and keyboard theme changes.
+    // Restore the saved theme and keep the checkbox synchronized with the page.
     const darkMode = document.getElementById("dark-mode");
+    try {
+      darkMode.checked = localStorage.getItem("portfolio-dark-mode") === "true";
+    } catch (error) {
+      // If storage is blocked, use light mode and allow changes for this visit.
+      darkMode.checked = false;
+    }
+    document.body.classList.toggle("dark-mode", darkMode.checked);
     darkMode.addEventListener("change", function () {
       document.body.classList.toggle("dark-mode", darkMode.checked);
+      try {
+        localStorage.setItem("portfolio-dark-mode", String(darkMode.checked));
+      } catch (error) {
+        // The selected theme still works even when preferences cannot be saved.
+      }
     });
+    // Open after restoring the theme so the dialog matches the saved preference.
+    welcomeModal.showModal();
 
     const form = document.getElementById("contact-form");
     const draftLink = document.getElementById("email-draft");
     const formStatus = document.getElementById("form-status");
     const submitButton = document.querySelector("#contact-form button[type=submit]");
     let confirmationTimer = null;
+
+    // Escape dismisses the tooltip; a fresh hover or focus makes it available again.
+    const submitControl = document.querySelector(".submit-control");
+    function resetTooltip() {
+      submitControl.classList.remove("tooltip-dismissed");
+    }
+    submitControl.addEventListener("mouseenter", resetTooltip);
+    submitControl.addEventListener("focusin", resetTooltip);
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") submitControl.classList.add("tooltip-dismissed");
+    });
 
     // Encode each mailto value so punctuation and newlines remain part of the message.
     function prepareEmail(event) {

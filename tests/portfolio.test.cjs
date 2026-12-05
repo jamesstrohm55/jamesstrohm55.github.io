@@ -12,13 +12,27 @@ const htmlPath = path.join(__dirname, '..', 'index.html');
     const errors = [], alerts = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('dialog', async dialog => {
-      if (dialog.type() === 'prompt') await dialog.accept('James');
+      if (dialog.type() === 'prompt') { alerts.push('Unexpected name prompt'); await dialog.dismiss(); }
       else { alerts.push(dialog.message()); await dialog.accept(); }
     });
     const url = process.env.PORTFOLIO_URL || pathToFileURL(htmlPath).href;
     await page.clock.install();
     await page.clock.pauseAt(new Date());
     await page.goto(url);
+    // The welcome dialog replaces prompt(), traps focus, and supports Close/Escape.
+    const modal = page.locator('#welcome-modal');
+    const closeModal = page.getByRole('button', {name: 'Close', exact: true});
+    assert.equal(await modal.count(), 1, 'A custom welcome modal must exist');
+    assert.equal(await modal.isVisible(), true);
+    assert.match(await modal.innerText(), /This page is a work in progress/);
+    assert.equal(await modal.evaluate(el => el.matches(':modal')), true);
+    assert.equal(await closeModal.evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Tab');
+    // Native dialogs may move focus to browser chrome, but never to page controls.
+    assert.equal(await page.evaluate(() => document.activeElement === document.body || document.getElementById('welcome-modal').contains(document.activeElement)), true);
+    await closeModal.click();
+    assert.equal(await modal.isVisible(), false);
+
     assert.deepEqual(await page.locator('#about #skills li').allTextContents(), ['HTML', 'CSS', 'JavaScript', 'Git', 'GitHub']);
     assert.equal(await page.locator('#about + #featured').count(), 1);
     assert.equal(await page.locator('#university-resources').isVisible(), false);
@@ -29,7 +43,17 @@ const htmlPath = path.join(__dirname, '..', 'index.html');
     const light = await colors();
     await page.getByLabel('Dark Mode', {exact: true}).check();
     assert.deepEqual(await colors(), {background: 'rgb(16, 24, 32)', text: 'rgb(237, 244, 248)'});
+    await page.reload();
+    assert.equal(await modal.isVisible(), true);
+    await page.keyboard.press('Escape');
+    assert.equal(await modal.isVisible(), false);
+    assert.equal(await page.getByLabel('Dark Mode', {exact: true}).isChecked(), true);
+    assert.deepEqual(await colors(), {background: 'rgb(16, 24, 32)', text: 'rgb(237, 244, 248)'});
     await page.getByLabel('Dark Mode', {exact: true}).uncheck();
+    await page.reload();
+    await closeModal.click();
+    assert.equal(await page.getByLabel('Dark Mode', {exact: true}).isChecked(), false);
+
     assert.deepEqual(await colors(), light);
     // DOM updates must add one project note and modify both existing elements.
     assert.equal(await page.locator('#project-update').count(), 1);
@@ -39,6 +63,23 @@ const htmlPath = path.join(__dirname, '..', 'index.html');
     const originalURL = page.url();
     const submit = page.locator('button[type=submit]');
     const status = page.locator('#form-status');
+    const tooltip = page.getByRole('tooltip');
+    assert.equal(await tooltip.isVisible(), false);
+    await submit.hover();
+    assert.equal(await tooltip.innerText(), 'Click to send your message!');
+    assert.equal(await tooltip.isVisible(), true);
+    await tooltip.hover();
+    assert.equal(await tooltip.isVisible(), true, 'Tooltip stays visible while reading it');
+    await page.keyboard.press('Escape');
+    assert.equal(await tooltip.isVisible(), false, 'Escape dismisses the tooltip');
+    await page.mouse.move(0, 0);
+    assert.equal(await tooltip.isVisible(), false);
+    await submit.focus();
+    assert.equal(await tooltip.isVisible(), true);
+    assert.equal(await submit.getAttribute('aria-describedby'), await tooltip.getAttribute('id'));
+    await page.keyboard.press('Tab');
+    assert.equal(await tooltip.isVisible(), false);
+
     await submit.click();
     await page.clock.runFor(3000);
     assert.equal(await status.innerText(), '', 'Invalid form must not confirm');
@@ -86,7 +127,25 @@ const htmlPath = path.join(__dirname, '..', 'index.html');
       }
     }
     assert.deepEqual(errors, []);
+    await page.reload();
+    assert.equal(await modal.isVisible(), true);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Mobile modal fits');
     await page.close();
+    // Storage restrictions must not break the modal, theme toggle, or existing features.
+    const restricted = await browser.newPage();
+    const restrictedErrors = [];
+    restricted.on('pageerror', error => restrictedErrors.push(error.message));
+    await restricted.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', {get() { throw new DOMException('Blocked', 'SecurityError'); }});
+    });
+    await restricted.goto(url);
+    await restricted.getByRole('button', {name: 'Close', exact: true}).click();
+    await restricted.getByLabel('Dark Mode', {exact: true}).check();
+    assert.equal(await restricted.locator('body').evaluate(el => el.classList.contains('dark-mode')), true);
+    assert.equal(await restricted.locator('#skills li').count(), 5);
+    assert.deepEqual(restrictedErrors, []);
+    await restricted.close();
+
     // Exercise the actual load-time branch with different Projects markup.
     const source = fs.readFileSync(htmlPath, 'utf8');
     const cards = source.match(/<article class="project">[\s\S]*?<\/article>/g);
@@ -102,6 +161,6 @@ const htmlPath = path.join(__dirname, '..', 'index.html');
       assert.equal(await branch.locator('#personal-projects').isVisible(), true);
       await branch.close();
     }
-    console.log('PASS: load branches 0/2/3/4, skills, image links, dark/light, dynamic DOM, 2.5s click/Enter confirmation, edit cancellation, validation, draft encoding, no refresh, mobile/desktop; zero page errors.');
+    console.log('PASS: welcome modal/Close/Escape/focus, hover/focus tooltip, persisted dark/light reloads, denied storage, load branches 0/2/3/4, skills, image links, dark/light, dynamic DOM, 2.5s click/Enter confirmation, edit cancellation, validation, draft encoding, no refresh, mobile/desktop; zero page errors.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
