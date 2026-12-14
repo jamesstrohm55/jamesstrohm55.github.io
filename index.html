@@ -1,9 +1,10 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <!-- James Dumar Strohm | December 5, 2026
+  <!-- James Dumar Strohm | December 13, 2026
        A personal portfolio with conditional resources, loop-generated skills,
-       a welcome modal, persistent dark mode, a Submit tooltip, and a timed contact confirmation. -->
+       session-stored project objects, a welcome modal, persistent dark mode,
+       a Submit tooltip, and a timed contact confirmation. -->
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="James Dumar Strohm's software engineering portfolio, featuring web applications and a C++ chess engine.">
@@ -154,32 +155,9 @@
         <span class="section-number" aria-hidden="true">03 / PROJECTS</span>
         <h2 id="projects-heading">Selected projects</h2>
         <p>Three projects from my GitHub. Select an image to explore the source code and documentation.</p>
-        <div class="project-grid">
-          <article class="project">
-            <a href="https://github.com/jamesstrohm55/ALFRED">
-              <img src="assets/alfred.svg" width="640" height="400" alt="ALFRED project cover">
-              <h3>ALFRED ↗</h3>
-            </a>
-            <p>A modular AI assistant with an API, voice interface, desktop app, and persistent conversation memory.</p>
-            <span class="tech">Python · FastAPI · PySide6</span>
-          </article>
-          <article class="project">
-            <a href="https://github.com/jamesstrohm55/Chess_CPP">
-              <img src="assets/chess.svg" width="640" height="400" alt="C++ Chess Engine project cover">
-              <h3>C++ Chess Engine ↗</h3>
-            </a>
-            <p>A playable chess engine with console and graphical interfaces, legal move generation, and a computer opponent.</p>
-            <span class="tech">C++17 · SDL2 · WebAssembly</span>
-          </article>
-          <article class="project">
-            <a href="https://github.com/jamesstrohm55/portfolio">
-              <img src="assets/portfolio.svg" width="640" height="400" alt="Personal Portfolio project cover">
-              <h3>Personal Portfolio ↗</h3>
-            </a>
-            <p>My developer portfolio with project pages, interactive visuals, and a responsive design built with vanilla web technologies.</p>
-            <span class="tech">HTML · CSS · JavaScript</span>
-          </article>
-        </div>
+        <!-- Project cards are created from the session-stored JavaScript array below. -->
+        <div class="project-grid"></div>
+        <noscript><p>Enable JavaScript to view the project cards, or visit <a href="https://github.com/jamesstrohm55">my GitHub profile</a>.</p></noscript>
       </section>
       <section id="contact" class="contact-grid" aria-labelledby="contact-heading">
         <div>
@@ -213,6 +191,99 @@
     document.getElementById("close-welcome").addEventListener("click", function () {
       welcomeModal.close();
     });
+
+    // Define custom project objects, then collect them into the default array.
+    const alfredProject = {
+      title: "ALFRED",
+      summary: "A modular AI assistant with an API, voice interface, desktop app, and persistent conversation memory.",
+      imageUrl: "assets/alfred.svg",
+      repositoryUrl: "https://github.com/jamesstrohm55/ALFRED",
+      technologies: "Python · FastAPI · PySide6"
+    };
+    const chessProject = {
+      title: "C++ Chess Engine",
+      summary: "A playable chess engine with console and graphical interfaces, legal move generation, and a computer opponent.",
+      imageUrl: "assets/chess.svg",
+      repositoryUrl: "https://github.com/jamesstrohm55/Chess_CPP",
+      technologies: "C++17 · SDL2 · WebAssembly"
+    };
+    const portfolioProject = {
+      title: "Personal Portfolio",
+      summary: "My developer portfolio with project pages, interactive visuals, and a responsive design built with vanilla web technologies.",
+      imageUrl: "assets/portfolio.svg",
+      repositoryUrl: "https://github.com/jamesstrohm55/portfolio",
+      technologies: "HTML · CSS · JavaScript"
+    };
+    const defaultProjects = [alfredProject, chessProject, portfolioProject];
+    const projectsStorageKey = "portfolio-projects";
+
+    // Stored data must contain usable text and safe links before it reaches the DOM.
+    function isWebUrl(value, base) {
+      try {
+        return ["http:", "https:"].includes(new URL(value, base).protocol);
+      } catch (error) { return false; }
+    }
+    function isProjectArray(value) {
+      return Array.isArray(value) && value.every(project =>
+        project && ["title", "summary", "imageUrl", "repositoryUrl"].every(key =>
+          typeof project[key] === "string" && project[key].trim() !== "") &&
+        isWebUrl(project.imageUrl, window.location.href) &&
+        isWebUrl(project.repositoryUrl) &&
+        (project.technologies === undefined || typeof project.technologies === "string")
+      );
+    }
+    function loadProjects() {
+      try {
+        const stored = sessionStorage.getItem(projectsStorageKey);
+        if (stored !== null) {
+          const projects = JSON.parse(stored);
+          if (isProjectArray(projects)) return projects;
+        }
+      } catch (error) {
+        // Invalid JSON or blocked storage falls back to the original project data.
+      }
+      try {
+        // Seed on first load, or replace malformed data; valid saved data is retained.
+        sessionStorage.setItem(projectsStorageKey, JSON.stringify(defaultProjects));
+      } catch (error) {
+        // The portfolio still renders when browser storage is unavailable or full.
+      }
+      return defaultProjects;
+    }
+
+    // Build cards with DOM APIs; textContent keeps stored markup from executing.
+    function renderProjects(projects) {
+      const projectSection = document.querySelector("#projects");
+      const grid = projectSection.querySelector(".project-grid");
+      grid.replaceChildren();
+      projects.forEach(project => {
+        const article = document.createElement("article");
+        article.className = "project";
+        const link = document.createElement("a");
+        link.href = project.repositoryUrl;
+        const image = document.createElement("img");
+        image.src = project.imageUrl;
+        image.width = 640;
+        image.height = 400;
+        image.alt = project.title + " project cover";
+        const title = document.createElement("h3");
+        title.textContent = project.title + " ↗";
+        link.append(image, title);
+        const summary = document.createElement("p");
+        summary.textContent = project.summary;
+        article.append(link, summary);
+        if (project.technologies) {
+          const technologies = document.createElement("span");
+          technologies.className = "tech";
+          technologies.textContent = project.technologies;
+          article.appendChild(technologies);
+        }
+        grid.appendChild(article);
+      });
+    }
+    // This script runs after the page markup, before count-dependent features.
+    const projects = loadProjects();
+    renderProjects(projects);
 
     // Count only cards in Projects, not the image links in Featured Content.
     const projectCount = document.querySelectorAll("#projects .project").length;

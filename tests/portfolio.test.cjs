@@ -1,12 +1,10 @@
 // Run with Playwright installed: node tests/portfolio.test.cjs
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const { pathToFileURL } = require('node:url');
-const htmlPath = path.join(__dirname, '..', 'index.html');
+const {startSite} = require('./site.cjs');
 (async () => {
   const browser = await chromium.launch({headless: true, ...(process.env.CHROME_PATH ? {executablePath: process.env.CHROME_PATH} : {})});
+  const site = await startSite();
   try {
     const page = await browser.newPage();
     const errors = [], alerts = [];
@@ -15,7 +13,7 @@ const htmlPath = path.join(__dirname, '..', 'index.html');
       if (dialog.type() === 'prompt') { alerts.push('Unexpected name prompt'); await dialog.dismiss(); }
       else { alerts.push(dialog.message()); await dialog.accept(); }
     });
-    const url = process.env.PORTFOLIO_URL || pathToFileURL(htmlPath).href;
+    const url = process.env.PORTFOLIO_URL || site.url;
     await page.clock.install();
     await page.clock.pauseAt(new Date());
     await page.goto(url);
@@ -146,21 +144,23 @@ const htmlPath = path.join(__dirname, '..', 'index.html');
     assert.deepEqual(restrictedErrors, []);
     await restricted.close();
 
-    // Exercise the actual load-time branch with different Projects markup.
-    const source = fs.readFileSync(htmlPath, 'utf8');
-    const cards = source.match(/<article class="project">[\s\S]*?<\/article>/g);
-    assert.equal(cards.length, 3);
+    // Exercise the actual load-time branch with different stored project arrays.
     for (const count of [0, 2, 3, 4]) {
-      let markup = source;
-      if (count < 3) for (const card of cards.slice(count)) markup = markup.replace(card, '');
-      if (count > 3) markup = markup.replace(cards[0], cards[0].repeat(2));
+      const projects = Array.from({length: count}, (_, i) => ({
+        title: 'Project ' + (i + 1), summary: 'A stored project for the resource test.',
+        imageUrl: 'assets/portfolio.svg', repositoryUrl: 'https://github.com/jamesstrohm55/portfolio'
+      }));
       const branch = await browser.newPage();
-      branch.on('dialog', d => d.dismiss());
-      await branch.setContent(markup);
+      await branch.addInitScript(projects => {
+        sessionStorage.setItem('portfolio-projects', JSON.stringify(projects));
+      }, projects);
+      await branch.goto(url);
+      await branch.getByRole('button', {name: 'Close', exact: true}).click();
+      assert.equal(await branch.locator('#projects .project').count(), count);
       assert.equal(await branch.locator('#university-resources').isVisible(), count < 3, `Resources for ${count} projects`);
       assert.equal(await branch.locator('#personal-projects').isVisible(), true);
       await branch.close();
     }
     console.log('PASS: welcome modal/Close/Escape/focus, hover/focus tooltip, persisted dark/light reloads, denied storage, load branches 0/2/3/4, skills, image links, dark/light, dynamic DOM, 2.5s click/Enter confirmation, edit cancellation, validation, draft encoding, no refresh, mobile/desktop; zero page errors.');
-  } finally { await browser.close(); }
+  } finally { await browser.close(); await site.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

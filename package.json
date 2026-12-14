@@ -1,0 +1,12 @@
+{
+  "name": "james-strohm-portfolio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "James Dumar Strohm's static software engineering portfolio",
+  "scripts": {
+    "test": "node tests/portfolio.test.cjs && node --test tests/projects.test.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
+}
